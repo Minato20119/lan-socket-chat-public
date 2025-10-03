@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>APP JAVa</title>
+    <style>
+        body{margin:0;background:#0f172a;color:#e5e7eb;
+             font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial;}
+        .wrap{max-width:1600px;margin:20px auto;padding:0 12px;}
+        .grid6{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+        @media(max-width:1100px){.grid6{grid-template-columns:repeat(2,1fr)}}
+        @media(max-width:700px){.grid6{grid-template-columns:1fr}}
+        .card{background:rgba(17,24,39,.7);border:1px solid rgba(255,255,255,.06);
+              border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-height:280px}
+        .top{display:flex;gap:8px;padding:10px;border-bottom:1px solid rgba(255,255,255,.06);align-items:center}
+        .dot{width:8px;height:8px;border-radius:50%;background:#22c55e}
+        .badge{margin-left:auto;font-size:10px;padding:3px 6px;border-radius:999px}
+        .badge.live{background:#064e3b}
+        .badge.fake{background:#1f2937}
+        .title{font-size:13px;margin:0}
+        .muted{font-size:11px;color:#9ca3af}
+        .body{display:grid;grid-template-columns:minmax(0,1fr) 0.35fr;gap:6px;padding:6px}
+        @media(max-width:800px){.body{grid-template-columns:1fr}}
+        .messages{height:28vh;min-height:180px;overflow:auto;padding:6px;border:1px solid rgba(255,255,255,.06);
+                  border-radius:8px;background:rgba(0,0,0,.15);font-size:12px;position:relative}
+        .msg{margin:4px 0;line-height:1.4}
+        .msg .meta{font-size:10px;color:#9ca3af;margin-right:4px}
+        .msg .name{font-weight:600;margin-right:4px}
+        .msg.system{color:#a7f3d0;font-style:italic}
+        .typing{display:flex;align-items:center;gap:6px;margin:6px 0;opacity:.85}
+        .typing .dots{display:inline-block;width:28px}
+        .dotb{display:inline-block;width:6px;height:6px;border-radius:50%;background:#cbd5e1;margin-right:4px;opacity:.8;animation:blink 1s infinite}
+        .dotb:nth-child(2){animation-delay:.15s}
+        .dotb:nth-child(3){animation-delay:.3s}
+        @keyframes blink{0%,80%,100%{opacity:.2}40%{opacity:1}}
+        .typing .name{font-weight:600;color:#cbd5e1}
+        .side{overflow:auto;border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:6px;
+              background:rgba(0,0,0,.15);font-size:11px;max-height:28vh}
+        .side h3{margin:0 0 4px;font-size:11px}
+        .user{padding:3px 6px;border-radius:6px;background:rgba(255,255,255,.05);margin:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        form{display:flex;gap:6px;padding:6px;border-top:1px solid rgba(255,255,255,.06);background:rgba(0,0,0,.15)}
+        input[type=text]{flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.08);
+                         background:#0b1220;color:#e5e7eb;font-size:12px}
+        button{padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.08);
+               background:#1f2937;color:#e5e7eb;font-size:12px;cursor:pointer}
+        .mutedControls{opacity:.6;filter:grayscale(1)}
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div id="grid" class="grid6"></div>
+</div>
+
+<script>
+    const ROOM_NAMES = ["A","B","C","D","E","F"];
+    const SAMPLE_LINES = [
+      // ngắn
+      "Ok, triển luôn nhé.","Ping sau 5’ nữa.","Chuẩn bài.","Done!","Ổn đó.","Để mình check.",
+      "Chờ xíu.","Mượt rồi.","Giao luôn.","Note lại giúp.",
+      // trung bình
+      "Anh em test nhanh case thanh toán trong 15 phút nữa.",
+      "Mình vừa push bản sửa lỗi, mọi người pull về chạy thử xem có còn lag không.",
+      "Log hơi dày, mai dọn gọn lại cho dễ đọc nhé.",
+      "Cấu hình env mới hoạt động ổn, nhớ update README.",
+      "Đặt lịch họp ngắn 10 phút sau khi build xong nha.",
+      "Thêm bước retry khi gọi API, giảm flakey test.",
+      "Tiến độ vẫn on track, giữ nhịp như hiện tại là đẹp.",
+      "Nhớ mock dữ liệu ở staging để tránh ảnh hưởng user thật."
+    ];
+    const FAKE_USERS = [["Zero","Kaito","MèoÚ","Shin","Ghost","Neo","Rùa"],["Sunny","Zelda","NekoChan","Kuro","PhiYến","MítTơ"],["Cloud9","Kun","CáMập","Bắp"],["Mr.X","NoName","LinhMiêu","SóiCon"],["IronMan","Spidey","Thor","Loki"],["Gió","TiaChớp","Dora","Pikapi"]];
+    const COLORS = ["#FF6B6B","#4D96FF","#6BCB77","#FFD93D","#B980F0","#00C2A8","#FF7B54","#7353BA","#00A7D1","#F06595"];
+    const TYPING_MIN = 1200, TYPING_MAX = 3500;
+    const MSG_MIN = 5000, MSG_MAX = 30000;
+    const TITLE_BASE = 'APP JAVa';
+    let isFocused = true;
+    function resetTitle(){ document.title = TITLE_BASE; }
+    window.addEventListener('focus',()=>{isFocused=true;resetTitle();});
+    window.addEventListener('blur',()=>{isFocused=false;});
+    document.addEventListener('visibilitychange',()=>{isFocused=!document.hidden;if(isFocused)resetTitle();});
+    let __audioCtx=null;
+    function ping(){try{__audioCtx=__audioCtx||new (window.AudioContext||window.webkitAudioContext)();const ctx=__audioCtx;const o=ctx.createOscillator();const g=ctx.createGain();o.type='sine';o.frequency.setValueAtTime(880,ctx.currentTime);g.gain.setValueAtTime(0.0001,ctx.currentTime);g.gain.exponentialRampToValueAtTime(0.25,ctx.currentTime+0.01);g.gain.exponentialRampToValueAtTime(0.0001,ctx.currentTime+0.12);o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+0.13);}catch(e){}}
+    function notifyActivity(kind,fromName){if(isFocused)return;if(kind==='join'){document.title=`👋 ${fromName||'Ai đó'} tham gia — ${TITLE_BASE}`;}else{document.title=`💬 Tin nhắn mới — ${TITLE_BASE}`;}ping();}
+    function pick(arr){return arr[Math.floor(Math.random()*arr.length)];}
+    function nowStr(){return new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});}
+    function addMsg(i,{time,name,text,color,system}){const box=document.getElementById(`chat-messages-${i}`);const el=document.createElement('div');el.className='msg'+(system?' system':'');el.innerHTML=`<span class="meta">[${time||nowStr()}]</span>`+(system?`${text}`:`<span class="name" style="color:${color}">${name}</span>${text}`);box.appendChild(el);box.scrollTop=box.scrollHeight;}
+    function setUsers(i,arr){const box=document.getElementById(`online-users-${i}`);box.innerHTML='';arr.forEach(u=>{const d=document.createElement('div');d.className='user';d.textContent=u;box.appendChild(d);});}
+    function showTyping(i,name){const box=document.getElementById(`chat-messages-${i}`);let tip=document.getElementById(`typing-${i}`);if(!tip){tip=document.createElement('div');tip.id=`typing-${i}`;tip.className='typing';tip.innerHTML=`<span class="dots"><span class="dotb"></span><span class="dotb"></span><span class="dotb"></span></span><span class="name"></span><span class="txt">đang nhập…</span>`;box.appendChild(tip);}tip.querySelector('.name').textContent=name;box.scrollTop=box.scrollHeight;return tip;}
+    function hideTyping(i){const tip=document.getElementById(`typing-${i}`);if(tip&&tip.parentNode)tip.parentNode.removeChild(tip);}
+    const liveIdx=Math.floor(Math.random()*6);const grid=document.getElementById('grid');for(let i=0;i<6;i++){grid.innerHTML+=`<div class="card" id="pane-${i}"><div class="top"><div class="dot"></div><div><div class="title">Phòng ${ROOM_NAMES[i]}</div><div class="muted">Trạng thái: online</div></div><div class="badge ${i===liveIdx?'live':'fake'}">LIVE</div></div><div class="body"><div id="chat-messages-${i}" class="messages"></div><div class="side"><h3>Đang online</h3><div id="online-users-${i}"></div></div></div>${i===liveIdx?`<form id="chat-form-${i}"><input id="msg-${i}" type="text" placeholder="Nhập tin nhắn..."/><button>Gửi</button></form>`:`<form class="mutedControls"><input type="text" disabled placeholder="Chat tạm khóa"/><button disabled>Gửi</button></form>`}</div>`;}
+    (function initLive(){const i=liveIdx;const socket=new WebSocket(`ws://${location.hostname}:3000/ws`);socket.addEventListener('open',()=>{const name=prompt("Tên hiển thị:"),pw=prompt("Mật khẩu:");if(name&&pw)socket.send(JSON.stringify({type:"JOIN",name,password:pw}));});socket.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.type==="JOIN_ERROR"){alert(m.text);return;}if(m.type==="CHAT_MESSAGE"){addMsg(i,m);if(m.system){let who=m.name||(m.text?(m.text.split(" ")[0]||"").trim():"");notifyActivity('join',who);}else{notifyActivity('msg',m.name);}return;}if(m.type==="UPDATE_USERS"){setUsers(i,(m.text||"").split("||").filter(Boolean));return;}});document.getElementById(`chat-form-${i}`).addEventListener('submit',ev=>{ev.preventDefault();const inp=document.getElementById(`msg-${i}`);const val=inp.value.trim();if(!val)return;try{socket.send(JSON.stringify({type:"CHAT_MESSAGE",text:val}));}catch{}inp.value="";resetTitle();});})();
+    const currentUsers={};function randomSubset(arr){const n=Math.max(1,Math.floor(Math.random()*arr.length)+1);const copy=arr.slice();const out=[];while(out.length<n&&copy.length){const idx=Math.floor(Math.random()*copy.length);out.push(copy.splice(idx,1)[0]);}return out;}
+    function refreshOnline(i){const pool=FAKE_USERS[i%FAKE_USERS.length];const chosen=randomSubset(pool);currentUsers[i]=chosen;setUsers(i,chosen);}
+    function scheduleNextFake(i){const delay=MSG_MIN+Math.random()*(MSG_MAX-MSG_MIN);setTimeout(()=>{const users=currentUsers[i]&&currentUsers[i].length?currentUsers[i]:(currentUsers[i]=randomSubset(FAKE_USERS[i%FAKE_USERS.length]));const who=users[Math.floor(Math.random()*users.length)];const typeMs=TYPING_MIN+Math.random()*(TYPING_MAX-TYPING_MIN);showTyping(i,who);setTimeout(()=>{hideTyping(i);addMsg(i,{time:nowStr(),name:who,text:" "+SAMPLE_LINES[Math.floor(Math.random()*SAMPLE_LINES.length)],color:COLORS[Math.floor(Math.random()*COLORS.length)],system:false});scheduleNextFake(i);},typeMs);},delay);}
+    for(let i=0;i<6;i++){if(i===liveIdx)continue;refreshOnline(i);setInterval(()=>refreshOnline(i),30000);scheduleNextFake(i);}
+</script>
+</body>
+</html>

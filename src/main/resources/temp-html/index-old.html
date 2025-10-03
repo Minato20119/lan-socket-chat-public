@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>LAN (JAVa)</title>
+    <style>
+        :root { --bg:#0f172a; --panel:#111827; --muted:#9ca3af; --accent:#22c55e; --danger:#ef4444; }
+        *{box-sizing:border-box}
+        body{margin:0;background:linear-gradient(180deg,#0b1220,#0f172a);color:#e5e7eb;
+             font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial;}
+        .wrap{max-width:1000px;margin:24px auto;padding:0 16px;}
+        .card{background:rgba(17,24,39,.65);backdrop-filter:blur(6px);
+              border:1px solid rgba(255,255,255,.06);border-radius:16px;overflow:hidden;
+              box-shadow:0 10px 30px rgba(0,0,0,.35)}
+        .top{display:flex;gap:16px;padding:16px;border-bottom:1px solid rgba(255,255,255,.06);align-items:center}
+        .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+        h1{font-size:18px;margin:0} .muted{color:var(--muted);font-size:12px}
+        .grid{display:grid;grid-template-columns:1fr 280px;gap:16px;padding:16px}
+        .messages{height:52vh;overflow:auto;padding:8px;border:1px solid rgba(255,255,255,.06);
+                  border-radius:12px;background:rgba(0,0,0,.15)}
+        .msg{margin:10px 0;line-height:1.4}
+        .msg .meta{font-size:12px;color:#9ca3af;margin-right:6px}
+        .msg .name{font-weight:600;margin-right:6px}
+        .msg.system{color:#a7f3d0}
+        .side{height:52vh;overflow:auto;border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:12px;background:rgba(0,0,0,.15)}
+        .side h3{margin:0 0 8px;font-size:14px;color:#cbd5e1}
+        .user{padding:6px 8px;border-radius:10px;background:rgba(255,255,255,.04);margin:6px 0;font-size:14px}
+        form{display:flex;gap:10px;padding:16px;border-top:1px solid rgba(255,255,255,.06);background:rgba(0,0,0,.15)}
+        input[type=text]{flex:1;padding:12px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.08);
+                         background:#0b1220;color:#e5e7eb;outline:none}
+        button{padding:12px 18px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:#1f2937;color:#e5e7eb;cursor:pointer}
+        button:hover{transform:translateY(-1px)}
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="card">
+        <div class="top">
+            <div class="dot"></div>
+            <div>
+                <h1>LAN Chat</h1>
+                <div class="muted">Java WebSocket • UTF-8</div>
+            </div>
+        </div>
+        <div class="grid">
+            <div>
+                <div id="chat-messages" class="messages"></div>
+            </div>
+            <div class="side">
+                <h3>Đang online</h3>
+                <div id="online-users"></div>
+            </div>
+        </div>
+        <form id="chat-form">
+            <input id="msg" type="text" placeholder="Nhập tin nhắn và Enter..."/>
+            <button type="submit">Gửi</button>
+        </form>
+    </div>
+</div>
+
+<script>
+    const socket = new WebSocket(`ws://${location.hostname}:3000/ws`);
+    let isOpen=false, userName="", isFocused=true;
+    window.onfocus = ()=>{isFocused=true;document.title="LAN Chat (Java)"};
+    window.onblur  = ()=>{isFocused=false};
+
+    function addMsg({time,name,text,color,system}){
+      const box=document.getElementById('chat-messages');
+      const el=document.createElement('div');
+      el.className='msg'+(system?' system':'');
+      el.innerHTML = `<span class="meta">[${time||''}]</span>` +
+                     (system? `<em>${text||''}</em>` :
+                               `<span class="name" style="color:${color||'#fff'}">${name||''}</span>${text||''}`);
+      box.appendChild(el);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    socket.addEventListener('open',()=>{isOpen=true; joinChat();});
+    socket.addEventListener('message',(e)=>{
+      const m = JSON.parse(e.data);
+      if(m.type==='JOIN_ERROR'){ alert(m.text); joinChat(); return; }
+      if(m.type==='CHAT_MESSAGE'){ addMsg(m); if(!isFocused && !m.system){ document.title='💬 Tin nhắn mới'; } }
+      if(m.type==='UPDATE_USERS'){
+        const users=(m.text||'').split('||').filter(Boolean);
+        const box=document.getElementById('online-users'); box.innerHTML='';
+        users.forEach(u=>{ const d=document.createElement('div'); d.className='user'; d.textContent=u; box.appendChild(d);});
+      }
+    });
+
+    function joinChat(){
+      if(!isOpen) return;
+      const name = prompt("Nhập tên hiển thị:");
+      const password = prompt("Nhập mật khẩu:");
+      if(!name || !password) return;
+      userName=name;
+      socket.send(JSON.stringify({type:'JOIN', name, password}));
+    }
+
+    document.getElementById('chat-form').addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const input=document.getElementById('msg');
+      const val=input.value.trim();
+      if(val){
+        socket.send(JSON.stringify({type:'CHAT_MESSAGE', text:val}));
+        input.value='';
+      }
+    });
+</script>
+</body>
+</html>

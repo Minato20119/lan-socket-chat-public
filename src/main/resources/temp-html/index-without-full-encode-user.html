@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>APP JAVa</title>
+    <style>
+    body{margin:0;background:#0f172a;color:#e5e7eb;
+         font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial;}
+    .wrap{max-width:1600px;margin:20px auto;padding:0 12px;}
+    .grid6{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+    @media(max-width:1100px){.grid6{grid-template-columns:repeat(2,1fr)}}
+    @media(max-width:700px){.grid6{grid-template-columns:1fr}}
+    .card{background:rgba(17,24,39,.7);border:1px solid rgba(255,255,255,.06);
+          border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-height:280px}
+    .top{display:flex;gap:8px;padding:10px;border-bottom:1px solid rgba(255,255,255,.06);align-items:center}
+    .dot{width:8px;height:8px;border-radius:50%;background:#22c55e}
+    .badge{margin-left:auto;font-size:10px;padding:3px 6px;border-radius:999px}
+    .badge.live{background:#064e3b}
+    .badge.fake{background:#1f2937}
+    .title{font-size:13px;margin:0}
+    .muted{font-size:11px;color:#9ca3af}
+    .body{display:grid;grid-template-columns:minmax(0,1fr) 0.35fr;gap:6px;padding:6px}
+    @media(max-width:800px){.body{grid-template-columns:1fr}}
+    .messages{height:28vh;min-height:180px;overflow:auto;padding:6px;border:1px solid rgba(255,255,255,.06);
+              border-radius:8px;background:rgba(0,0,0,.15);font-size:12px;position:relative}
+    .msg{margin:4px 0;line-height:1.4}
+    .msg .meta{font-size:10px;color:#9ca3af;margin-right:4px}
+    .msg .name{font-weight:600;margin-right:4px}
+    .msg.system{color:#a7f3d0;font-style:italic}
+    /* typing bubble */
+    .typing{display:flex;align-items:center;gap:6px;margin:6px 0;opacity:.85}
+    .typing .dots{display:inline-block;width:28px}
+    .dotb{display:inline-block;width:6px;height:6px;border-radius:50%;background:#cbd5e1;margin-right:4px;opacity:.8;animation:blink 1s infinite}
+    .dotb:nth-child(2){animation-delay:.15s}
+    .dotb:nth-child(3){animation-delay:.3s}
+    @keyframes blink{0%,80%,100%{opacity:.2}40%{opacity:1}}
+    .typing .name{font-weight:600;color:#cbd5e1}
+
+    .side{overflow:auto;border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:6px;
+          background:rgba(0,0,0,.15);font-size:11px;max-height:28vh}
+    .side h3{margin:0 0 4px;font-size:11px}
+    .user{padding:3px 6px;border-radius:6px;background:rgba(255,255,255,.05);margin:3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+    form{display:flex;gap:6px;padding:6px;border-top:1px solid rgba(255,255,255,.06);background:rgba(0,0,0,.15)}
+    input[type=text]{flex:1;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.08);
+                     background:#0b1220;color:#e5e7eb;font-size:12px}
+    button{padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.08);
+           background:#1f2937;color:#e5e7eb;font-size:12px;cursor:pointer}
+    .mutedControls{opacity:.6;filter:grayscale(1)}
+  </style>
+</head>
+<body>
+<div class="wrap">
+    <div id="grid" class="grid6"></div>
+</div>
+
+<script>
+  /* CONFIG */
+  const ROOM_NAMES = ["A","B","C","D","E","F"];
+  const SAMPLE_LINES = ["Ok, triển luôn nhé.","Ping sau 5’ nữa.","Chuẩn bài.","Done!","Ổn đó.","Để mình check.","Anh em test nhanh case thanh toán trong 15 phút nữa."];
+  const FAKE_USERS = [["Zero","Kaito","MèoÚ","Shin","Ghost","Neo"],["Sunny","Zelda","NekoChan","Kuro","PhiYến"],["Cloud9","Kun","CáMập","Bắp","MeoMeo"],["Mr.X","NoName","LinhMiêu","SóiCon","QuạĐen"],["IronMan","Spidey","Thor","Loki","Hulk"],["Gió","TiaChớp","Dora","Pikapi","Corgi"]];
+  const COLORS = ["#FF6B6B","#4D96FF","#6BCB77","#FFD93D","#B980F0","#00C2A8","#FF7B54"];
+  const TYPING_MIN = 1200, TYPING_MAX = 3500;
+  const MSG_MIN = 5000, MSG_MAX = 30000;
+
+  // helpers
+  function toB64(buf){ return btoa(String.fromCharCode(...new Uint8Array(buf))); }
+  function fromB64(s){ const bin = atob(s); const arr = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i); return arr.buffer; }
+  function pick(arr){return arr[Math.floor(Math.random()*arr.length)];}
+  function nowStr(){return new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});}
+
+  // SHA-256 hex
+  async function sha256hex(text){
+    const enc = new TextEncoder();
+    const data = enc.encode(text || "");
+    const hashBuf = await crypto.subtle.digest('SHA-256', data);
+    const hashArray = Array.from(new Uint8Array(hashBuf));
+    return hashArray.map(b => b.toString(16).padStart(2,'0')).join('');
+  }
+
+  // PBKDF2 + AES-GCM for message/name encryption
+  let chatPass = null;
+  async function deriveKeyFromPass(pass, saltUint8) {
+    const enc = new TextEncoder();
+    const baseKey = await crypto.subtle.importKey('raw', enc.encode(pass), { name:'PBKDF2' }, false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name:'PBKDF2', salt: saltUint8, iterations: 150000, hash:'SHA-256' },
+      baseKey,
+      { name:'AES-GCM', length:256 },
+      false,
+      ['encrypt','decrypt']
+    );
+  }
+  async function encryptWithPass(pass, plaintext) {
+    const enc = new TextEncoder();
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv   = crypto.getRandomValues(new Uint8Array(12));
+    const key  = await deriveKeyFromPass(pass, salt);
+    const cipherBuf = await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, enc.encode(plaintext));
+    return { salt: toB64(salt), iv: toB64(iv), data: toB64(cipherBuf) };
+  }
+  async function decryptWithPass(pass, obj) {
+    const salt = new Uint8Array(fromB64(obj.salt));
+    const iv   = new Uint8Array(fromB64(obj.iv));
+    const data = fromB64(obj.data);
+    const key  = await deriveKeyFromPass(pass, salt);
+    const plainBuf = await crypto.subtle.decrypt({ name:'AES-GCM', iv }, key, data);
+    return new TextDecoder().decode(plainBuf);
+  }
+
+  // local mapping hash->plain (only local)
+  function saveLocalNameMapping(hash, plain){ try{ localStorage.setItem('lc:name:' + hash, plain); }catch(e){} }
+  function getLocalNameMapping(hash){ try{ return localStorage.getItem('lc:name:' + hash); }catch(e){ return null; } }
+  function displayNameFromHash(h){ const saved = getLocalNameMapping(h); if(saved) return saved; return 'user-' + (h||'').slice(0,6); }
+
+  function addMsg(i,{time,name,text,color,system}){
+    const box=document.getElementById(`chat-messages-${i}`);
+    const el=document.createElement('div');el.className='msg'+(system?' system':'');
+    el.innerHTML=`<span class="meta">[${time||nowStr()}]</span>`+(system?`${text}`:`<span class="name" style="color:${color}">${name||""}</span>${text}`);
+    box.appendChild(el);box.scrollTop=box.scrollHeight;
+  }
+
+  function setUsers(i,arr){
+    const box=document.getElementById(`online-users-${i}`);box.innerHTML='';
+    arr.forEach(u=>{
+      const label = (u && u.length===64) ? displayNameFromHash(u) : u;
+      const d=document.createElement('div');d.className='user';d.textContent=label;box.appendChild(d);
+    });
+  }
+
+  // typing bubble
+  function showTyping(i, name){
+    const box=document.getElementById(`chat-messages-${i}`);
+    let tip=document.getElementById(`typing-${i}`);
+    if(!tip){
+      tip=document.createElement('div');
+      tip.id=`typing-${i}`;
+      tip.className='typing';
+      tip.innerHTML=`<span class="dots"><span class="dotb"></span><span class="dotb"></span><span class="dotb"></span></span>
+                     <span class="name"></span><span class="txt">đang nhập…</span>`;
+      box.appendChild(tip);
+    }
+    tip.querySelector('.name').textContent=name;
+    box.scrollTop=box.scrollHeight;
+    return tip;
+  }
+  function hideTyping(i){
+    const tip=document.getElementById(`typing-${i}`);
+    if(tip && tip.parentNode) tip.parentNode.removeChild(tip);
+  }
+
+  // build UI
+  const liveIdx = Math.floor(Math.random()*6);
+  const grid=document.getElementById('grid');
+  for(let i=0;i<6;i++){
+    grid.innerHTML+=`
+      <div class="card" id="pane-${i}">
+        <div class="top">
+          <div class="dot"></div>
+          <div><div class="title">Phòng ${ROOM_NAMES[i]}</div><div class="muted">Trạng thái: online</div></div>
+          <div class="badge ${i===liveIdx?'live':'fake'}">LIVE</div>
+        </div>
+        <div class="body">
+          <div id="chat-messages-${i}" class="messages"></div>
+          <div class="side"><h3>Đang online</h3><div id="online-users-${i}"></div></div>
+        </div>
+        ${i===liveIdx
+          ? `<form id="chat-form-${i}"><input id="msg-${i}" type="text" placeholder="Nhập tin nhắn (được mã hoá)..."/><button>Gửi</button></form>`
+          : `<form class="mutedControls"><input type="text" disabled placeholder="Chat tạm khóa"/><button disabled>Gửi</button></form>`}
+      </div>`;
+  }
+
+  // LIVE WS & announce encrypted name after join
+  (function initLive(){
+    const i=liveIdx;
+    const socket=new WebSocket(`ws://${location.hostname}:3000/ws`);
+
+    socket.addEventListener('open', async ()=>{
+      const plainName = prompt("Tên hiển thị (sẽ được gửi dưới dạng hash + encrypted name cho client biết):");
+      const pw = prompt("Mật khẩu phòng (server cũ vẫn cần):");
+      chatPass = prompt("Passphrase để mã hoá (E2EE):");
+      const nameHash = await sha256hex(plainName || "");
+      saveLocalNameMapping(nameHash, plainName || "");
+
+      // send join with hash as name (so server/list sees only hash)
+      if(nameHash && pw) socket.send(JSON.stringify({type:"JOIN", name: nameHash, password: pw}));
+
+      // announce encrypted name as a system chat message so other clients (with chatPass) can decrypt and map
+      if(chatPass){
+        const encObj = await encryptWithPass(chatPass, plainName || "");
+        const announce = { __nick_enc: encObj };
+        // send as system chat message; server will broadcast this message to others
+        socket.send(JSON.stringify({ type:"CHAT_MESSAGE", text: JSON.stringify(announce), system:true }));
+      }
+    });
+
+    async function maybeDecryptText(text){
+      if(!text) return text;
+      try{
+        const obj = JSON.parse(text);
+        if(obj && obj.salt && obj.iv && obj.data && chatPass){
+          const clear = await decryptWithPass(chatPass, obj);
+          return clear;
+        }
+        return text;
+      }catch(e){
+        return text;
+      }
+    }
+
+    socket.addEventListener('message', async e=>{
+      const m=JSON.parse(e.data);
+
+      // If a system announcement contains encrypted nickname, save mapping
+      if(m.type==="CHAT_MESSAGE" && m.system){
+        try{
+          const payload = JSON.parse(m.text || "{}");
+          if(payload && payload.__nick_enc && m.name){ // m.name should be the hash
+            if(chatPass){
+              try{
+                const clear = await decryptWithPass(chatPass, payload.__nick_enc);
+                saveLocalNameMapping(m.name, clear);
+              }catch(err){
+                // cannot decrypt -> ignore
+              }
+            }
+          }
+        }catch(err){}
+      }
+
+      if(m.type==="CHAT_MESSAGE"){
+        const shownName = (m.name && m.name.length===64) ? displayNameFromHash(m.name) : m.name;
+        const shownText = await maybeDecryptText(m.text);
+        addMsg(i,{time:m.time,name:shownName,text:" "+shownText,color:m.color,system:m.system});
+        return;
+      }
+      if(m.type==="UPDATE_USERS"){
+        // m.text expected like "hash1||hash2||..."
+        setUsers(i,(m.text||"").split("||").filter(Boolean));
+        return;
+      }
+    });
+
+    document.getElementById(`chat-form-${i}`).addEventListener('submit', async ev=>{
+      ev.preventDefault();
+      const inp=document.getElementById(`msg-${i}`);
+      const val=inp.value.trim();
+      if(!val) return;
+      let payloadText = val;
+      if(chatPass){
+        const encObj = await encryptWithPass(chatPass, val);
+        payloadText = JSON.stringify(encObj);
+      }
+      socket.send(JSON.stringify({type:"CHAT_MESSAGE", text: payloadText}));
+      inp.value="";
+    });
+  })();
+
+  // Fake engine (local only)
+  const currentUsers = {};
+  function pickN(arr){
+    const n = Math.max(1, Math.floor(Math.random()*arr.length)+1);
+    const copy = arr.slice();
+    const out=[];while(out.length<n && copy.length){
+      const idx = Math.floor(Math.random()*copy.length);
+      out.push(copy.splice(idx,1)[0]);
+    }return out;
+  }
+  function refreshOnline(i){
+    const pool = FAKE_USERS[i % FAKE_USERS.length];
+    const chosen = pickN(pool);
+    currentUsers[i] = chosen;
+    chosen.forEach(u => {
+      sha256hex(u).then(h => saveLocalNameMapping(h, u));
+    });
+    // for display in fake rooms, use hashed entries so behavior matches server-forwarded lists
+    Promise.all(chosen.map(u => sha256hex(u))).then(hashes => setUsers(i, hashes));
+  }
+  function scheduleNextFake(i){
+    const delay = MSG_MIN + Math.random()*(MSG_MAX - MSG_MIN);
+    setTimeout(()=>{
+      const users = currentUsers[i] && currentUsers[i].length ? currentUsers[i] : (currentUsers[i]=pickN(FAKE_USERS[i % FAKE_USERS.length]));
+      const who = users[Math.floor(Math.random()*users.length)];
+      const typeMs = TYPING_MIN + Math.random()*(TYPING_MAX - TYPING_MIN);
+      showTyping(i, who);
+      setTimeout(()=>{
+        hideTyping(i);
+        addMsg(i,{time:nowStr(),name:displayNameFromHash(sha256hexSync(who)),text:" "+pick(SAMPLE_LINES),color:pick(COLORS),system:false});
+        scheduleNextFake(i);
+      }, typeMs);
+    }, delay);
+  }
+
+  function sha256hexSync(text){
+    let h=0; for(let i=0;i<text.length;i++){ h = ((h<<5)-h) + text.charCodeAt(i); h |= 0; }
+    return ('00000000' + (h >>> 0).toString(16)).slice(-8).repeat(8).slice(0,64);
+  }
+
+  for(let i=0;i<6;i++){
+    if(i===liveIdx) continue;
+    refreshOnline(i);
+    setInterval(()=>refreshOnline(i), 30000);
+    scheduleNextFake(i);
+  }
+</script>
+</body>
+</html>
